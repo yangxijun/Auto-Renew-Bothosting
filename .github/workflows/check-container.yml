@@ -23,25 +23,10 @@ jobs:
       - name: 🛠️ 安装系统依赖和 Python 依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y jq wget netcat-openbsd openssh-client sshpass
-          pip install requests pyyaml
+          sudo apt-get install -y openssh-client sshpass
+          pip install requests
 
-      - name: ⚙ 设置代理 (sing-box)
-        continue-on-error: true
-        env:
-          NODE_LINK: ${{ secrets.NODE_LINK }}
-        run: |
-          bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh)
-
-      - name: 🏠 设置家宽代理 (Clash 订阅 / mihomo)
-        continue-on-error: true
-        env:
-          CLASH_SUB_URL: ${{ secrets.CLASH_SUB_URL || vars.CLASH_SUB_URL }}
-          CLASH_NODE: ${{ secrets.CLASH_NODE || vars.CLASH_NODE }}
-        run: |
-          python3 .github/scripts/setup_residential.py
-
-      - name: 🖥️ 检测远程容器状态 (SSH via proxy)
+      - name: 🖥️ 检测远程容器状态 (SSH 直连)
         env:
           SSH_HOST: ${{ secrets.SSH_HOST || vars.SSH_HOST }}
           SSH_PORT: ${{ secrets.SSH_PORT || vars.SSH_PORT }}
@@ -52,12 +37,3 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           python3 .github/scripts/check_container.py
-
-      - name: 🧽 清理进程和临时文件
-        if: always()
-        run: |
-          pkill -f sing-box || true
-          pkill -x mihomo || true
-          rm -f sing-box sing-box-config.json sing-box.log
-          rm -f mihomo mihomo-config.yaml mihomo.log
-          rm -rf mihomo-work

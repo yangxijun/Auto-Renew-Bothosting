@@ -6,16 +6,15 @@
   SSH_HOST / SSH_PORT / SSH_USER   目标主机（默认 us-dal03.altare.global:26409 root）
   SSH_PRIVATE_KEY                  私钥认证（推荐，Secret）
   SSH_PASSWORD                     密码认证（Secret，无可用私钥时使用）
-  PROXY_SERVER                     当前工作流代理地址（GITHUB_ENV 写入：http://... 或 socks5://...）
   TG_BOT_TOKEN / TG_CHAT_ID        可选，仅在检测异常/失败时发送 Telegram 通知
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlparse
 
 import requests
 
@@ -25,7 +24,6 @@ SSH_USER = (os.environ.get("SSH_USER") or "root").strip()
 SSH_COMMAND = (os.environ.get("SSH_COMMAND") or "cfnew-argo status").strip()
 SSH_KEY_ENV = os.environ.get("SSH_PRIVATE_KEY") or ""
 SSH_PASSWORD = os.environ.get("SSH_PASSWORD") or ""
-PROXY_SERVER = (os.environ.get("PROXY_SERVER") or "").strip()
 
 STATUS_RUNNING = "running"
 STATUS_STOPPED = "stopped"
@@ -41,27 +39,22 @@ NOT_RUNNING_KEYWORDS = (
     "dead",
     "not found",
     "no such container",
-    "failed",
-    "error",
     "未运行",
     "未启动",
     "已停止",
     "没有运行",
     "不存在",
     "未安装",
-    "异常",
-    "失败",
 )
 RUNNING_KEYWORDS = (
+    "运行中",
     "running",
     "active",
     "started",
     "healthy",
     "up ",
-    "运行中",
     "正常运行",
     "已启动",
-    "运行",
     "正常",
     "ok",
 )
@@ -80,27 +73,6 @@ def send_telegram(message: str) -> None:
         )
     except Exception as e:
         print(f"⚠️ Telegram 通知发送失败: {type(e).__name__}")
-
-
-def build_proxy_option(proxy: str) -> list:
-    """把当前代理地址转换为 ssh 的 ProxyCommand 参数。"""
-    if not proxy:
-        return []
-    url = proxy if "://" in proxy else "http://" + proxy
-    parsed = urlparse(url)
-    scheme = (parsed.scheme or "http").lower()
-    host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or (1080 if scheme.startswith("socks") else 7890)
-
-    nc = shutil.which("nc") or shutil.which("netcat")
-    if not nc:
-        raise RuntimeError("未找到 nc，无法通过代理建立 SSH 连接")
-
-    if scheme.startswith("socks"):
-        proxy_cmd = f"{nc} -X 5 -x {host}:{port} %h %p"
-    else:
-        proxy_cmd = f"{nc} -X connect -x {host}:{port} %h %p"
-    return ["-o", f"ProxyCommand={proxy_cmd}"]
 
 
 def write_private_key(key_text: str):
@@ -124,7 +96,6 @@ def run_ssh(auth: str, key_path: str = "") -> tuple:
         "-o", "ServerAliveInterval=15",
         "-o", "LogLevel=ERROR",
     ]
-    common_opts.extend(build_proxy_option(PROXY_SERVER))
 
     env = os.environ.copy()
     if auth == "key":
@@ -170,6 +141,9 @@ def run_ssh(auth: str, key_path: str = "") -> tuple:
 
 
 def classify_output(text: str) -> str:
+    # 明确的状态行（如 cfnew-argo 的 `✓ 运行中 (PID 2337)`）优先，避免后续日志中的 ERROR/关键字干扰
+    if re.search(r"[✓✔√]\s*运行中", text):
+        return STATUS_RUNNING
     low = text.lower()
     if any(k in low for k in NOT_RUNNING_KEYWORDS):
         return STATUS_STOPPED
@@ -181,10 +155,6 @@ def classify_output(text: str) -> str:
 def main() -> int:
     host_desc = f"{SSH_USER}@{SSH_HOST}:{SSH_PORT}"
     print(f"🖥️ 远程容器状态检测: {host_desc}")
-    if PROXY_SERVER:
-        print(f"🔗 当前使用代理: {PROXY_SERVER}")
-    else:
-        print("⚠️ 未检测到 PROXY_SERVER，将直接连接")
 
     key_path = None
     try:
