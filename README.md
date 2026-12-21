@@ -19,6 +19,8 @@
 | NODE_LINK          | ❌ 可选  | 代理链接（如 vless:// vmess:// trojan:// hysteria2:// tuic:// anytls:// socks5:// )|
 | CLASH_SUB_URL      | ❌ 可选（推荐） | 家宽 IP 的 Clash 订阅链接，配置后启用 mihomo 家宽代理层，签到最终出口为家宽 IP |
 | CLASH_NODE         | ❌ 可选  | 只使用订阅中名称包含该关键字的家宽节点（不填则自动在全部节点中选延迟最低的可用节点）|
+| SSH_PRIVATE_KEY    | ❌ 可选  | 容器巡检用 SSH 私钥（与 `SSH_PASSWORD` 二选一，优先私钥） |
+| SSH_PASSWORD       | ❌ 可选  | 容器巡检用 root 密码（未配置私钥时使用） |
 | TG_BOT_TOKEN       | ❌ 可选  | Telegram Bot Token（用于发送通知）                      |
 | TG_CHAT_ID         | ❌ 可选  | Telegram Chat ID（接收通知的用户或群组 ID）              |
 
@@ -28,6 +30,11 @@
 > - 运行日志出现 `✅ 家宽代理层已就绪，出口 IP: x.x.x.x` 即表示生效，可核对该 IP 是否为家宽 IP；
 > - `CLASH_SUB_URL` / `CLASH_NODE` 在 `setting`➡`secrets and variables`➡`Actions` 中配置为 Secret 或 Variable 均可；未配置 `CLASH_SUB_URL` 时行为与之前完全一致。
 > - `CLASH_SUB_URL` 需为返回 Clash YAML（包含 `proxies` 列表）的订阅链接；`CLASH_NODE` 支持名称关键字匹配，例如 `香港`、`家宽`。
+
+> 🖥️ 容器状态巡检（独立工作流）：[check-container.yml](.github/workflows/check-container.yml) 每 6 小时执行一次（cron `17 */6 * * *`，UTC）。它会先挂上同一套代理层（`NODE_LINK` / `CLASH_SUB_URL`），再 SSH 到 `root@us-dal03.altare.global:26409` 执行 `cfnew-argo status`：
+> - 容器运行正常：只写日志，**不发送 Telegram 通知**，任务成功；
+> - 容器未运行 / SSH 失败 / 状态无法判断：打印日志、发送 Telegram 异常通知（配置了 `TG_BOT_TOKEN` + `TG_CHAT_ID` 时），并让任务失败；
+> - SSH 凭据用 `SSH_PRIVATE_KEY` 或 `SSH_PASSWORD`；可选 `SSH_HOST` / `SSH_PORT` / `SSH_USER` 覆盖默认主机、端口和用户。
 
 ━━━━━━━━━━━━━━━━━━━━━━
 
