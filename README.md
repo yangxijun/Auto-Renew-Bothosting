@@ -17,8 +17,17 @@
 | EMAIL              | ✅ 必填  | 登录和通知使用的Email,必须填写                          |
 | PASSWORD           | ✅ 必填  | 登录密码,必填,在控制台右上角头像里去设置                 |
 | NODE_LINK          | ❌ 可选  | 代理链接（如 vless:// vmess:// trojan:// hysteria2:// tuic:// anytls:// socks5:// )|
+| CLASH_SUB_URL      | ❌ 可选（推荐） | 家宽 IP 的 Clash 订阅链接，配置后启用 mihomo 家宽代理层，签到最终出口为家宽 IP |
+| CLASH_NODE         | ❌ 可选  | 只使用订阅中名称包含该关键字的家宽节点（不填则自动在全部节点中选延迟最低的可用节点）|
 | TG_BOT_TOKEN       | ❌ 可选  | Telegram Bot Token（用于发送通知）                      |
 | TG_CHAT_ID         | ❌ 可选  | Telegram Chat ID（接收通知的用户或群组 ID）              |
+
+> 🏠 家宽代理层说明：配置 `CLASH_SUB_URL` 后，工作流会在 sing-box 之后启动 mihomo（Clash.Meta），监听 `127.0.0.1:7890`，并把签到脚本的 `PROXY_SERVER` 指向该端口。
+> - 同时配置了 `NODE_LINK` 且 sing-box 可用时，链路为 `浏览器 → mihomo → sing-box(NODE_LINK) → 家宽节点 → 目标站点`，最终出口为家宽 IP；
+> - 链式拨号失败或未配置 `NODE_LINK` 时，自动回退为 `浏览器 → mihomo → 家宽节点 → 目标站点`；
+> - 运行日志出现 `✅ 家宽代理层已就绪，出口 IP: x.x.x.x` 即表示生效，可核对该 IP 是否为家宽 IP；
+> - `CLASH_SUB_URL` / `CLASH_NODE` 在 `setting`➡`secrets and variables`➡`Actions` 中配置为 Secret 或 Variable 均可；未配置 `CLASH_SUB_URL` 时行为与之前完全一致。
+> - `CLASH_SUB_URL` 需为返回 Clash YAML（包含 `proxies` 列表）的订阅链接；`CLASH_NODE` 支持名称关键字匹配，例如 `香港`、`家宽`。
 
 ━━━━━━━━━━━━━━━━━━━━━━
 
