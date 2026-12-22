@@ -31,7 +31,7 @@
 > - `CLASH_SUB_URL` / `CLASH_NODE` 在 `setting`➡`secrets and variables`➡`Actions` 中配置为 Secret 或 Variable 均可；未配置 `CLASH_SUB_URL` 时行为与之前完全一致。
 > - `CLASH_SUB_URL` 需为返回 Clash YAML（包含 `proxies` 列表）的订阅链接；`CLASH_NODE` 支持名称关键字匹配，例如 `香港`、`家宽`。
 
-> 🖥️ 容器状态巡检（独立工作流，不走代理）：[check-container.yml](.github/workflows/check-container.yml) 每 6 小时执行一次（cron `17 */6 * * *`，UTC），直接 SSH 到 `root@us-dal03.altare.global:26409` 执行 `cfnew-argo status`：
+> 🖥️ 容器状态巡检（独立工作流，不走代理）：[check-container.yml](.github/workflows/check-container.yml) 每 3 小时执行一次（cron `17 */3 * * *`，UTC），直接 SSH 到 `root@us-dal03.altare.global:26409` 执行 `cfnew-argo status`：
 > - 输出包含 `运行中` / `running` 等且退出码为 0（例如 `✓ 运行中 (PID 2337)`）：判定正常，只写日志，**不发送 Telegram 通知**，任务成功；
 > - 容器未运行 / SSH 失败 / 状态无法判断 / 退出码非 0 / 缺少凭据：发送 Telegram 异常通知（配置了 `TG_BOT_TOKEN` + `TG_CHAT_ID` 时），并让任务失败；
 > - SSH 凭据用 `SSH_PRIVATE_KEY` 或 `SSH_PASSWORD`；可选 `SSH_HOST` / `SSH_PORT` / `SSH_USER` 覆盖默认主机、端口和用户。
