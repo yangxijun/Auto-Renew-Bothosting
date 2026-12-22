@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import os, re, sys, time, random, requests, subprocess,ctypes
+from datetime import datetime
 from seleniumbase import SB
 
 # 环境变量配置(可以直接私库在双引号里填写)
@@ -302,22 +303,45 @@ def format_countdown(countdown_str: str) -> str:
 
 # 归一化日期为 YYYY/MM/DD
 def normalize_date(date_str: str) -> str:
-    parts = date_str.split('/')
+    s = date_str.strip()
+    m = re.match(r"^(\d{4})年(\d{1,2})月(\d{1,2})日$", s)
+    if m:
+        return f"{m.group(1)}/{int(m.group(2)):02d}/{int(m.group(3)):02d}"
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", s)
+    if m:
+        return f"{m.group(1)}/{int(m.group(2)):02d}/{int(m.group(3)):02d}"
+    parts = s.split('/')
     if len(parts) == 3:
-        if len(parts[2]) == 4:   # MM/DD/YYYY
-            return f"{parts[2]}/{int(parts[0]):02d}/{int(parts[1]):02d}"
-        if len(parts[0]) == 4:   # YYYY/MM/DD
-            return f"{parts[0]}/{int(parts[1]):02d}/{int(parts[2]):02d}"
+        try:
+            if len(parts[2]) == 4:   # MM/DD/YYYY
+                return f"{parts[2]}/{int(parts[0]):02d}/{int(parts[1]):02d}"
+            if len(parts[0]) == 4:   # YYYY/MM/DD
+                return f"{parts[0]}/{int(parts[1]):02d}/{int(parts[2]):02d}"
+        except ValueError:
+            pass
+    for fmt in ("%d %b %Y", "%d %B %Y", "%d %b, %Y", "%d %B, %Y",
+                "%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y"):
+        try:
+            return datetime.strptime(s, fmt).strftime("%Y/%m/%d")
+        except ValueError:
+            pass
     return date_str
 
-DATE_RE = r"(\d{4}/\d{1,2}/\d{1,2}|\d{1,2}/\d{1,2}/\d{4})"
+# 支持中文/英文/数字等常见日期格式（页面语言可能是中文）
+DATE_RE = (
+    r"(\d{4}年\d{1,2}月\d{1,2}日"
+    r"|\d{1,2}\s+[A-Za-z]{3,9},?\s+\d{4}"
+    r"|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
+    r"|\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{4}/\d{1,2}/\d{1,2}"
+    r"|\d{1,2}/\d{1,2}/\d{4})"
+)
 
 # 获取过期日期
-DATE_RE = r"(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})"
 def extract_expiry_date(page_source: str) -> str:
     patterns = [
-        r"[Ee]xpires\s*[:\-]?\s*" + DATE_RE,   # 优先匹配包含 "Expires" 的
-        DATE_RE,                                # 兜底匹配
+        r"(?:[Ee]xpires?|[Ee]xpiry|[Ee]xpiration|到期(?:日期|时间)?|有效期至?)\s*[:：\-]?\s*" + DATE_RE,
+        DATE_RE,
     ]
     
     for pattern in patterns:
@@ -328,17 +352,134 @@ def extract_expiry_date(page_source: str) -> str:
             
     return None
 
-# 优先从 DOM 的 st-meta 元素提取到期日期 (不依赖页面语言)
+# 优先从 DOM 的 st-meta 等元素提取到期日期 (不依赖页面语言)
 def get_expiry_from_dom(sb) -> str:
-    for selector in ['span.st-meta', '.st-meta', '[class*="st-meta"]']:
+    selectors = [
+        'span.st-meta', '.st-meta', '[class*="st-meta"]',
+        '[class*="expiry"]', '[class*="expire"]',
+    ]
+    for selector in selectors:
         try:
             if sb.is_element_present(selector):
-                match = re.search(DATE_RE, sb.get_text(selector))
+                match = re.search(DATE_RE, sb.get_text(selector) or "")
                 if match:
                     return normalize_date(match.group(1))
         except Exception:
             pass
     return None
+
+def get_page_combined(sb) -> str:
+    try:
+        return (sb.get_page_text() or "") + "\n" + (sb.get_page_source() or "")
+    except Exception:
+        try:
+            return sb.get_page_source() or ""
+        except Exception:
+            return ""
+
+RENEW_TEXT_RE = re.compile(r"renew|续期|续订|续约|续费", re.I)
+RENEW_SELECTORS = [
+    'type:button("Renew free plan")',
+    'button:contains("Renew free plan")',
+    'button:contains("Renew")',
+    'button:contains("续期")',
+    'button:contains("续订")',
+    'button:contains("续约")',
+    'button:contains("续费")',
+    '[class*="btn btn-primary btn-sm"]',
+    'button.btn-primary',
+    '.btn-primary',
+]
+
+def find_renew_button(sb):
+    """返回 (可点击的 selector, 倒计时文本, 按钮文本)，找不到返回 (None, None, None)。"""
+    for selector in RENEW_SELECTORS:
+        try:
+            if not sb.is_element_visible(selector):
+                continue
+            text = re.sub(r"\s+", " ", sb.get_text(selector) or "").strip()
+            if not text or not RENEW_TEXT_RE.search(text):
+                continue
+            countdown = re.search(r"(\d{1,2}:\d{2}:\d{2})", text)
+            if countdown:
+                return None, countdown.group(1), text
+            return selector, None, text
+        except Exception:
+            continue
+    return None, None, None
+
+def wait_billing_ready(sb, timeout: int = 25) -> bool:
+    """等待账单页上的到期日期或续期按钮渲染出来。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if get_expiry_from_dom(sb):
+                return True
+            page = get_page_combined(sb)
+            if extract_expiry_date(page):
+                return True
+            sel, countdown, _ = find_renew_button(sb)
+            if sel or countdown:
+                return True
+        except Exception:
+            pass
+        time.sleep(1.5)
+    return False
+
+def diag_billing_page(sb):
+    """提取失败时的页面诊断（不发完整 HTML，避免泄露账号信息）。"""
+    print("---- 账单页诊断 ----")
+    try:
+        print(f"URL: {sb.get_current_url()}")
+    except Exception:
+        pass
+    try:
+        print(f"Title: {sb.get_title()}")
+    except Exception:
+        pass
+    page = get_page_combined(sb)
+    print(f"页面内容长度: {len(page)}")
+    email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    keywords = re.compile(r"expire|renew|到期|续期|续订|续约|续费|日期|expiry|cooldown", re.I)
+    hits = []
+    for raw in page.splitlines():
+        line = re.sub(r"\s+", " ", raw).strip()
+        if line and keywords.search(line):
+            line = email_re.sub("***@***", line)[:200]
+            if line not in hits:
+                hits.append(line)
+        if len(hits) >= 20:
+            break
+    print("关键字行:")
+    for h in hits:
+        print("   " + h)
+    btns = js(sb, """
+        var out=[];
+        document.querySelectorAll('button, a.btn, [role="button"], .btn').forEach(function(b){
+            var t=(b.innerText||b.textContent||'').replace(/\\s+/g,' ').trim();
+            var r=b.getBoundingClientRect();
+            if (t) out.push(b.tagName+' | '+(b.className||'')+' | visible='+(r.width>0&&r.height>0)+' | '+t.slice(0,80));
+        });
+        return out.slice(0,40).join('\\n');
+    """, "")
+    print("按钮列表:")
+    for line in str(btns).splitlines():
+        if line.strip():
+            print("   " + line)
+    metas = js(sb, """
+        var out=[];
+        document.querySelectorAll('[class*="meta"],[class*="expire"],[class*="expir"],[class*="date"],[class*="due"]').forEach(function(b){
+            var t=(b.innerText||'').replace(/\\s+/g,' ').trim();
+            if (t) out.push(b.tagName+' | '+(b.className||'')+' | '+t.slice(0,100));
+        });
+        return out.slice(0,30).join('\\n');
+    """, "")
+    if str(metas).strip():
+        print("候选信息元素:")
+        for line in str(metas).splitlines():
+            if line.strip():
+                print("   " + line)
+    print("--------------------")
 
 # 主流程
 def main():
@@ -419,12 +560,19 @@ def main():
             send_telegram_message(format_notification("❌ 登录失败", error="Password 登录失败"))
             return
 
+        # 等待账单页内容渲染（代理较慢时固定 3 秒可能不够）
+        billing_ready = wait_billing_ready(sb, timeout=30)
+        if not billing_ready:
+            print("⚠️ 等待 30 秒仍未检测到到期信息/续期按钮，尝试刷新页面...")
+            try:
+                sb.refresh()
+                sb.wait_for_ready_state_complete()
+                billing_ready = wait_billing_ready(sb, timeout=20)
+            except Exception as e:
+                print(f"⚠️ 刷新账单页失败: {type(e).__name__}: {e}")
+
         # 提取当前到期日期
-        sb.sleep(3)
-        try:
-            page_source = sb.get_page_text() + "\n" + sb.get_page_source()
-        except Exception:
-            page_source = sb.get_page_source()
+        page_source = get_page_combined(sb)
         current_expiry = get_expiry_from_dom(sb) or extract_expiry_date(page_source)
         if current_expiry:
             print(f"📅 当前到期日期: {current_expiry}")
@@ -432,30 +580,11 @@ def main():
             print("⚠️ 未能提取当前到期日期")
 
         # 寻找外部续期按钮
-        outer_renew_selector = None
-        countdown_text = None
-        possible_selectors = [
-            'type:button("Renew free plan")',
-            'button:contains("Renew free plan")',
-            '[class*="btn btn-primary btn-sm"]',
-        ]
-
-        for selector in possible_selectors:
-            try:
-                if sb.is_element_visible(selector):
-                    button_text = sb.get_text(selector)
-                    # "Renew in HH:MM:SS" / "Renewal cooldown HH:MM:SS" 都表示冷却中, 时间为距可续期的剩余时长
-                    match = re.search(r"(?:Renew in|Renewal cooldown)\s+(\d{1,2}:\d{2}:\d{2})", button_text, re.I)
-                    if match:
-                        countdown_text = match.group(1)
-                        print(f"⏳ 续期冷却中, 未到续期时间: '{button_text}'")
-                        break
-                    elif "Renew" in button_text:
-                        outer_renew_selector = selector
-                        print(f"✅ 续期按钮可用: '{button_text}'")
-                        break
-            except Exception as e:
-                pass
+        outer_renew_selector, countdown_text, renew_button_text = find_renew_button(sb)
+        if countdown_text:
+            print(f"⏳ 续期冷却中, 未到续期时间: '{renew_button_text}'")
+        elif outer_renew_selector:
+            print(f"✅ 续期按钮可用: '{renew_button_text}'")
 
         # 点击外部续期按钮等待弹窗
         if outer_renew_selector:
@@ -507,15 +636,16 @@ def main():
             sb.refresh()
             print("⏳ 等待新的过期时间...")
             sb.wait_for_ready_state_complete()
-            sb.sleep(3)
+            wait_billing_ready(sb, timeout=20)
 
             # 提取新的到期日期和倒计时
-            try:
-                new_page_text = sb.get_page_text() + "\n" + sb.get_page_source()
-            except Exception:
-                new_page_text = sb.get_page_source()
+            new_page_text = get_page_combined(sb)
             new_expiry = get_expiry_from_dom(sb) or extract_expiry_date(new_page_text)
-            new_match = re.search(r"(?:Renewal cooldown|Renew in)\s+(\d{1,2}:\d{2}:\d{2})", new_page_text)
+            new_match = re.search(
+                r"(?:Renewal cooldown|Renew in|可续期|续期冷却|冷却|下次续期|续期时间)\s*[:：]?\s*(\d{1,2}:\d{2}:\d{2})",
+                new_page_text,
+                re.I,
+            )
             if new_match:
                 new_countdown = new_match.group(1)
                 print(f"✅ 续期成功！新的倒计时: {new_countdown}")
@@ -561,6 +691,7 @@ def main():
                 )
             else:
                 print("ℹ️ 未找到续期按钮或倒计时，状态未知")
+                diag_billing_page(sb)
                 send_telegram_message(
                     format_notification(
                         "ℹ️ 无需续期",
