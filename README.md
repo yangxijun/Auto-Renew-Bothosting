@@ -21,6 +21,8 @@
 | CLASH_NODE         | ❌ 可选  | 只使用订阅中名称包含该关键字的家宽节点（不填则自动在全部节点中选延迟最低的可用节点）|
 | SSH_PRIVATE_KEY    | ❌ 可选  | 容器巡检用 SSH 私钥（与 `SSH_PASSWORD` 二选一，优先私钥） |
 | SSH_PASSWORD       | ❌ 可选  | 容器巡检用 root 密码（未配置私钥时使用） |
+| MAIL126_EMAIL      | ❌ 可选  | 126 邮箱地址（供 `serv00-mail-check` 登录 IMAP，建议用 Secret 保存） |
+| MAIL126_AUTH_CODE  | ❌ 可选  | 126 邮箱 IMAP 授权码（与 `MAIL126_EMAIL` 配套，用于每日检查 Serv00 相关邮件） |
 | TG_BOT_TOKEN       | ❌ 可选  | Telegram Bot Token（用于发送通知）                      |
 | TG_CHAT_ID         | ❌ 可选  | Telegram Chat ID（接收通知的用户或群组 ID）              |
 

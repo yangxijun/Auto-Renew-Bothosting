@@ -14,16 +14,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check 126 mailbox for Serv00 mail
         env:
+          MAIL126_EMAIL: ${{ secrets.MAIL126_EMAIL }}
           MAIL126_AUTH_CODE: ${{ secrets.MAIL126_AUTH_CODE }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           python3 - <<'EOF'
           import imaplib, os, re, urllib.request, urllib.parse, pathlib
+          email_addr = os.environ.get("MAIL126_EMAIL", "").strip()
+          auth_code = os.environ.get("MAIL126_AUTH_CODE", "").strip()
+          if not email_addr or not auth_code:
+              raise SystemExit("缺少 MAIL126_EMAIL 或 MAIL126_AUTH_CODE Secret，请先在仓库 Settings 中配置")
           state = pathlib.Path("seen.txt")
           seen = set(state.read_text().split()) if state.exists() else set()
           M = imaplib.IMAP4_SSL("imap.126.com", 993)
-          M.login("qq753951qq@126.com", os.environ["MAIL126_AUTH_CODE"])
+          M.login(email_addr, auth_code)
           # 126/163 (Coremail) 必须在 SELECT 前发 RFC 2971 ID，
           # 否则登录成功但 SELECT 报 "Unsafe Login"，查不到任何邮件
           imaplib.Commands["ID"] = ("NONAUTH", "AUTH", "SELECTED")  # 标准库没登记 ID 命令，不加这行直接 KeyError
