@@ -1,0 +1,56 @@
+name: keepalive
+
+on:
+  schedule:
+    # UTC 每 10 天 03:23（北京时间 11:23）检查一次；距上次保活满 30 天才会真正提交
+    - cron: '23 3 */10 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keepalive
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: 💓 更新保活时间
+        run: |
+          python3 - <<'EOF'
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          state = Path(".github/keepalive.txt")
+          now = datetime.now(timezone.utc)
+          last = None
+          if state.exists():
+              try:
+                  last = datetime.strptime(
+                      state.read_text(encoding="utf-8").strip(),
+                      "%Y-%m-%dT%H:%M:%SZ",
+                  ).replace(tzinfo=timezone.utc)
+              except ValueError:
+                  last = None
+
+          if last and (now - last).days < 30:
+              print(f"上次保活 {last.strftime('%Y-%m-%dT%H:%M:%SZ')}，未满 30 天，跳过提交")
+              raise SystemExit(0)
+
+          state.parent.mkdir(parents=True, exist_ok=True)
+          state.write_text(now.strftime("%Y-%m-%dT%H:%M:%SZ") + "\n", encoding="utf-8")
+          print("已更新 .github/keepalive.txt")
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/keepalive.txt
+          if git diff --cached --quiet; then
+            echo "没有变化，无需提交"
+            exit 0
+          fi
+          git commit -m "chore: keepalive heartbeat"
+          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -38,6 +38,8 @@
 > - 容器未运行 / SSH 失败 / 状态无法判断 / 退出码非 0 / 缺少凭据：发送 Telegram 异常通知（配置了 `TG_BOT_TOKEN` + `TG_CHAT_ID` 时），并让任务失败；
 > - SSH 凭据用 `SSH_PRIVATE_KEY` 或 `SSH_PASSWORD`；可选 `SSH_HOST` / `SSH_PORT` / `SSH_USER` 覆盖默认主机、端口和用户。
 
+> 💓 自动保活：[keepalive.yml](.github/workflows/keepalive.yml) 每 10 天检查一次，距上次保活满 30 天就自动更新并提交 `.github/keepalive.txt` 时间戳，避免公开仓库连续 60 天无仓库活动导致定时 workflow 被 GitHub 停用。无需额外 Secret。
+
 ━━━━━━━━━━━━━━━━━━━━━━
 
 ## 部署步骤
