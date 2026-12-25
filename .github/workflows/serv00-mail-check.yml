@@ -26,6 +26,7 @@ jobs:
           M.login("qq753951qq@126.com", os.environ["MAIL126_AUTH_CODE"])
           # 126/163 (Coremail) 必须在 SELECT 前发 RFC 2971 ID，
           # 否则登录成功但 SELECT 报 "Unsafe Login"，查不到任何邮件
+          imaplib.Commands["ID"] = ("NONAUTH", "AUTH", "SELECTED")  # 标准库没登记 ID 命令，不加这行直接 KeyError
           typ, _ = M._simple_command("ID", '("name" "serv00-mail-check" "version" "1.0" "vendor" "personal")')
           print("IMAP ID:", typ)
           # 枚举全部文件夹（含垃圾箱，126 的垃圾箱名不是 Junk），逐个只读搜索
