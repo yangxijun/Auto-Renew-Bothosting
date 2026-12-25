@@ -1,0 +1,77 @@
+name: serv00-mail-check
+on:
+  schedule:
+    - cron: "0 2 * * *"   # 每天北京时间10:00
+  workflow_dispatch:
+permissions:
+  contents: write   # 保存 seen.txt 需要写权限，否则每天重复提醒
+concurrency:
+  group: serv00-mail-check
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check 126 mailbox for Serv00 mail
+        env:
+          MAIL126_AUTH_CODE: ${{ secrets.MAIL126_AUTH_CODE }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 - <<'EOF'
+          import imaplib, os, re, urllib.request, urllib.parse, pathlib
+          state = pathlib.Path("seen.txt")
+          seen = set(state.read_text().split()) if state.exists() else set()
+          M = imaplib.IMAP4_SSL("imap.126.com", 993)
+          M.login("qq753951qq@126.com", os.environ["MAIL126_AUTH_CODE"])
+          # 126/163 (Coremail) 必须在 SELECT 前发 RFC 2971 ID，
+          # 否则登录成功但 SELECT 报 "Unsafe Login"，查不到任何邮件
+          typ, _ = M._simple_command("ID", '("name" "serv00-mail-check" "version" "1.0" "vendor" "personal")')
+          print("IMAP ID:", typ)
+          # 枚举全部文件夹（含垃圾箱，126 的垃圾箱名不是 Junk），逐个只读搜索
+          typ, boxes = M.list()
+          folders = []
+          for b in boxes or []:
+              m = re.findall(rb'"([^"]*)"\s*$', b or b"")
+              if m:
+                  folders.append(m[-1].decode())
+          if "INBOX" not in folders:
+              folders.insert(0, "INBOX")
+          print("folders:", folders)
+          found = []
+          for box in folders:
+              typ, _ = M.select('"' + box + '"', readonly=True)
+              if typ != "OK":
+                  if box == "INBOX":
+                      raise SystemExit(f"SELECT INBOX failed: {typ} (check auth code / IMAP enabled)")
+                  print(box, "select skip", typ)
+                  continue
+              typ, data = M.search(None, "TEXT", "serv00")
+              if typ != "OK":
+                  print(box, "search skip", typ)
+                  continue
+              for num in data[0].split():
+                  _, msg_data = M.fetch(num, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT FROM DATE)])")
+                  raw = msg_data[0][1].decode(errors="ignore")
+                  mid = [l for l in raw.splitlines() if l.lower().startswith("message-id")]
+                  key = mid[0].split(":", 1)[-1].strip() if mid else f"{box}-{num.decode()}"
+                  if key not in seen:
+                      found.append(raw.strip())
+                      seen.add(key)
+          M.logout()
+          state.write_text("\n".join(sorted(seen)))
+          if found:
+              text = "Serv00 有新邮件：\n\n" + "\n\n---\n\n".join(found)
+              data = urllib.parse.urlencode({"chat_id": os.environ["TG_CHAT_ID"], "text": text[:3500]}).encode()
+              urllib.request.urlopen(f"https://api.telegram.org/bot{os.environ['TG_BOT_TOKEN']}/sendMessage", data=data, timeout=30)
+              print("alerted", len(found))
+          else:
+              print("no new serv00 mail")
+          EOF
+      - name: Save seen state
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add seen.txt
+          git diff --cached --quiet || git commit -m "update seen serv00 mail"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
