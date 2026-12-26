@@ -15,7 +15,7 @@ jobs:
           cat > /tmp/client.json <<'EOF'
           {
             "log": {"level": "debug"},
-            "inbounds": [{"type": "socks5", "listen": "127.0.0.1", "listen_port": 1080}],
+            "inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": 1080}],
             "outbounds": [{
               "type": "hysteria2",
               "server": "142.0.206.116",
