@@ -5,25 +5,33 @@ jobs:
   diag:
     runs-on: ubuntu-24.04
     steps:
-      - name: install
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq netcat-openbsd sshpass
-      - name: ssh inspect
-        env:
-          SSHPASS: ${{ secrets.SSH_PASSWORD }}
+      - name: real hy2 handshake from public internet
         run: |
-          sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -p 26409 root@us-dal03.altare.global '
-            echo "=== tools ==="
-            which ss netstat lsof python3 2>&1 || true
-            echo "=== ss all ==="
-            ss -lntup 2>&1 | head -40 || true
-            echo "=== ss udp ==="
-            ss -lnup 2>&1 | head -40 || true
-            echo "=== /proc/net/udp (26409=0x6729) ==="
-            grep -i 6729 /proc/net/udp /proc/net/udp6 2>&1 || true
-            echo "=== sysctl ==="
-            sysctl net.ipv6.bindv6only net.ipv6.conf.all.disable_ipv6 2>&1 || true
-            echo "=== hy2-config (masked) ==="
-            sed -E "s/(password|up|down|obfs|auth)[^,}]*/\1=***/Ig" /opt/cfnew-argo/bin/hy2-config.json 2>&1 || true
-            echo "=== env (masked) ==="
-            env | grep -iE "HY2|SERVER_|ARGO|PORT" | sed -E "s/(PASS|TOKEN|KEY|AUTH|SECRET)=.*/\1=***/I" || true
-          '
+          set -x
+          curl -sSL -o /tmp/sb.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v1.13.16/sing-box-1.13.16-linux-amd64.tar.gz"
+          tar -xzf /tmp/sb.tar.gz -C /tmp
+          SB=$(find /tmp -name sing-box -type f | head -1)
+          chmod +x "$SB"
+          cat > /tmp/client.json <<'EOF'
+          {
+            "log": {"level": "debug"},
+            "inbounds": [{"type": "socks5", "listen": "127.0.0.1", "listen_port": 1080}],
+            "outbounds": [{
+              "type": "hysteria2",
+              "server": "142.0.206.116",
+              "server_port": 26409,
+              "password": "f203b1a5-31d5-4d09-9a26-fc0732ff60e6",
+              "tls": {"enabled": true, "server_name": "www.bing.com", "insecure": true}
+            }]
+          }
+          EOF
+          # 去掉 heredoc 缩进
+          sed -i 's/^          //' /tmp/client.json
+          "$SB" run -c /tmp/client.json > /tmp/sb.log 2>&1 &
+          sleep 4
+          echo "=== curl via hy2 ==="
+          curl -sS --max-time 12 -x socks5h://127.0.0.1:1080 https://api.ipify.org || echo "CURL_FAILED"
+          echo ""
+          echo "=== sing-box log ==="
+          tail -40 /tmp/sb.log
+          pkill -f "$SB" || true
