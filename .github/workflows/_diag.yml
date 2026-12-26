@@ -7,26 +7,23 @@ jobs:
     steps:
       - name: install
         run: sudo apt-get update -qq && sudo apt-get install -y -qq netcat-openbsd sshpass
-      - name: runner probe
-        run: |
-          echo "=== TCP 26409 from GitHub runner ==="
-          nc -zv -w 6 142.0.206.116 26409 || true
-          echo "=== UDP 26409 from GitHub runner ==="
-          timeout 3 bash -c 'echo probe > /dev/udp/142.0.206.116/26409' || true
-          echo "done"
       - name: ssh inspect
         env:
           SSHPASS: ${{ secrets.SSH_PASSWORD }}
         run: |
           sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -p 26409 root@us-dal03.altare.global '
-            echo "=== ss -lntup (26409) ==="
-            ss -lntup 2>/dev/null | grep 26409 || true
-            echo "=== ss -lnup (26409) ==="
-            ss -lnup 2>/dev/null | grep 26409 || true
-            echo "=== ps hy2/argo ==="
-            ps aux 2>/dev/null | grep -iE "hy2|hysteria|argo|cloudflared" | grep -v grep || true
+            echo "=== tools ==="
+            which ss netstat lsof python3 2>&1 || true
+            echo "=== ss all ==="
+            ss -lntup 2>&1 | head -40 || true
+            echo "=== ss udp ==="
+            ss -lnup 2>&1 | head -40 || true
+            echo "=== /proc/net/udp (26409=0x6729) ==="
+            grep -i 6729 /proc/net/udp /proc/net/udp6 2>&1 || true
+            echo "=== sysctl ==="
+            sysctl net.ipv6.bindv6only net.ipv6.conf.all.disable_ipv6 2>&1 || true
+            echo "=== hy2-config (masked) ==="
+            sed -E "s/(password|up|down|obfs|auth)[^,}]*/\1=***/Ig" /opt/cfnew-argo/bin/hy2-config.json 2>&1 || true
             echo "=== env (masked) ==="
-            env | grep -iE "HY2|SERVER_PORT|SERVER_IP|ARGO" | sed -E "s/(PASS|TOKEN|KEY|AUTH|SECRET)=.*/\1=***/I" || true
-            echo "=== cfnew-argo status ==="
-            cfnew-argo status
+            env | grep -iE "HY2|SERVER_|ARGO|PORT" | sed -E "s/(PASS|TOKEN|KEY|AUTH|SECRET)=.*/\1=***/I" || true
           '
