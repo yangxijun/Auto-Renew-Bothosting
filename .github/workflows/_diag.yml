@@ -1,0 +1,32 @@
+name: _diag
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: install
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq netcat-openbsd sshpass
+      - name: runner probe
+        run: |
+          echo "=== TCP 26409 from GitHub runner ==="
+          nc -zv -w 6 142.0.206.116 26409 || true
+          echo "=== UDP 26409 from GitHub runner ==="
+          timeout 3 bash -c 'echo probe > /dev/udp/142.0.206.116/26409' || true
+          echo "done"
+      - name: ssh inspect
+        env:
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+        run: |
+          sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -p 26409 root@us-dal03.altare.global '
+            echo "=== ss -lntup (26409) ==="
+            ss -lntup 2>/dev/null | grep 26409 || true
+            echo "=== ss -lnup (26409) ==="
+            ss -lnup 2>/dev/null | grep 26409 || true
+            echo "=== ps hy2/argo ==="
+            ps aux 2>/dev/null | grep -iE "hy2|hysteria|argo|cloudflared" | grep -v grep || true
+            echo "=== env (masked) ==="
+            env | grep -iE "HY2|SERVER_PORT|SERVER_IP|ARGO" | sed -E "s/(PASS|TOKEN|KEY|AUTH|SECRET)=.*/\1=***/I" || true
+            echo "=== cfnew-argo status ==="
+            cfnew-argo status
+          '
