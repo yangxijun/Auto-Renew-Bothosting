@@ -16,7 +16,7 @@ jobs:
           echo "done"
       - name: ssh inspect
         env:
-          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSHPASS: ${{ secrets.SSH_PASSWORD }}
         run: |
           sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -p 26409 root@us-dal03.altare.global '
             echo "=== ss -lntup (26409) ==="
