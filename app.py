@@ -24,17 +24,39 @@ if not (EMAIL and PASSWORD):
     print("ℹ️ 未配置 EMAIL 和 PASSWORD,脚本终止。")
     sys.exit(1)
 
-# 发送tg通知
+# 发送tg通知（走已就绪的家宽代理，避免 GitHub runner 出口直连 api.telegram.org 不可达）
 def send_telegram_message(message: str):
     if not TG_BOT_TOKEN or not TG_CHAT_ID:
         print("⚠️ Telegram 未配置，跳过通知")
         return
     url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
-    try:
-        requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message}, timeout=10)
-        print("✅ Telegram 通知已发送")
-    except Exception as e:
-        print(f"❌ Telegram 发送失败: {e}")
+    proxy_server = ""
+    if os.environ.get("IS_PROXY", "false").lower() == "true":
+        proxy_server = os.environ.get("PROXY_SERVER", "").strip()
+    proxies = {"http": proxy_server, "https": proxy_server} if proxy_server else None
+    if proxies:
+        print(f"📡 Telegram 通知经代理发送: {proxy_server}")
+    for attempt in range(1, 4):
+        try:
+            resp = requests.post(
+                url,
+                json={"chat_id": TG_CHAT_ID, "text": message},
+                proxies=proxies,
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                if data.get("ok"):
+                    print("✅ Telegram 通知已发送")
+                    return
+                print(f"⚠️ Telegram 返回错误: {str(data.get('description', ''))[:200]}")
+            else:
+                print(f"⚠️ Telegram 返回 HTTP {resp.status_code}: {resp.text[:200]}")
+        except Exception as e:
+            print(f"⚠️ Telegram 第 {attempt} 次发送失败: {type(e).__name__}: {str(e)[:160]}")
+        if attempt < 3:
+            time.sleep(2)
+    print("❌ Telegram 发送失败（已重试 3 次）")
 
 # 通知格式
 def format_notification(status: str, extra: str = "", error: str = "", expiry_date: str = "") -> str:
